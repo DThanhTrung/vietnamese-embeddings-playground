@@ -124,7 +124,18 @@ LIMIT 4000 OFFSET 0
 Gom **một thuộc tính trong một query** (thay vì 9 thuộc tính/lần) và bỏ label
 service khiến mỗi query nhỏ, nhanh → hạn chế timeout 60 giây.
 
-**Giai đoạn 2 — lấy nhãn thực thể.** Gom toàn bộ QID thu được thành các lô
+**Giai đoạn 2 — lọc độ nổi tiếng qua sitelinks.** Gom toàn bộ QID đã thu được
+thành các lô nhỏ rồi truy vấn số **sitelinks** (chủ yếu là số bài Wikipedia
+các phiên bản trỏ về thực thể) qua vị từ tính toán `wikibase:sitelinks`.
+Chỉ chạy **một lượt**: xếp thực thể theo số sitelinks giảm dần rồi giữ các
+thực thể có **sitelinks ≥ 30** và **tối đa 800** thực thể nổi tiếng nhất. Nếu
+giữ được quá ít (dưới 200) thì **lấy bù** đến đủ 200 thực thể có sitelinks
+cao nhất, hoặc **lấy hết** nếu có ít hơn 200 thực thể.
+Có thể đổi các ngưỡng qua `min_sitelinks` / `max_popular_entities` /
+`min_popular_count` (hoặc `DEFAULT_MIN_SITELINKS` /
+`DEFAULT_MAX_POPULAR_ENTITIES` / `DEFAULT_MIN_POPULAR_COUNT` trong config).
+
+**Giai đoạn 3 — lấy nhãn thực thể.** Gom toàn bộ QID còn lại thành các lô
 `VALUES ?item { wd:Q... }` nhỏ (2000 cái/lô) rồi gửi query nhãn riêng.
 
 Kết quả này vừa đủ thông tin, vừa tránh được các lỗi timeout 403/504.
@@ -140,24 +151,33 @@ class** (lớp). Thêm nhóm mới chỉ cần thêm một tuple:
  ["Q43229"]),   # list class QID — có thể cho nhiều class cùng nhóm
 ```
 
-Bảng **`ABBREVIATION_PROPERTIES`** — các **thuộc tính mã/từ viết tắt**:
+Bảng **`ABBREVIATION_PROPERTIES`** — chỉ là **metadata (tên + mô tả)** của các
+**thuộc tính mã/từ viết tắt**:
 
-| PID   | Ý nghĩa                                            | Ví dụ         |
-|-------|----------------------------------------------------|---------------|
-| P1813 | short name (tên viết tắt, dùng chung)              | M.Ed., UNESCO |
-| P398  | abbreviation (từ viết tắt nói chung)               | ...           |
-| P246  | element symbol (nguyên tố hóa học)                 | H, He, Li     |
-| P238  | IATA airport code (sân bay)                        | SGN, HAN      |
-| P2397 | ICAO airport code (sân bay)                        | VVTS          |
-| P297  | ISO 3166-1 alpha-2 (quốc gia)                      | VN, US        |
-| P395  | ISO 3166-1 numeric (quốc gia)                      | 704, 840      |
-| P249  | ticker symbol / mã niêm yết (công ty đại chúng)    | AAPL, VNM     |
-| P424  | Wikimedia language code (ngôn ngữ)                 | vi, en        |
-| P2218 | ISO 4217 (đơn vị tiền tệ)                          | VND, USD      |
-| P300  | ISO 3166-2 (đơn vị hành chính)                     | VN-HN         |
+| PID   | Ý nghĩa                                        | Ví dụ        |
+|-------|------------------------------------------------|--------------|
+| P1813 | short name (tên viết tắt, dùng chung)          | M.Ed., UNESCO|
+| P1160 | ISO 4 abbreviation (tạp chí khoa học)          | J. Phys.     |
+| P246  | element symbol (nguyên tố hóa học)             | H, He, Li    |
+| P274  | chemical formula                               | H2O, NaCl    |
+| P233  | canonical SMILES                               | O, CCO       |
+| P238  | IATA airport code (sân bay)                    | SGN, HAN     |
+| P229  | IATA airline code (hãng hàng không)            | VN, QH       |
+| P230  | ICAO airline code (hãng hàng không)            | HVN, BAV     |
+| P249  | ticker symbol / mã niêm yết (công ty đại chúng)| AAPL, VNM    |
+| P498  | ISO 4217 currency code (đơn vị tiền tệ)        | VND, USD     |
+| P298  | ISO 3166-1 alpha-3 (quốc gia)                  | VNM, USA     |
+| P984  | IOC country code (quốc gia, dự thể thao)       | VIE, USA     |
+| P424  | Wikimedia language code (ngôn ngữ)             | vi, en       |
+| P300  | ISO 3166-2 (đơn vị hành chính cấp dưới)       | VN-HN        |
 
-> Vì mỗi thuộc tính được áp cho *mọi* nhóm, một thực thể đồng thời ở nhiều nhóm
-> sẽ có nhiều bản ghi; collector tự khử trùng lặp theo (item, thuộc tính, giá trị).
+Thuộc tính nào dùng cho nhóm nào được quyết định ở bảng **`GROUP_PROPERTIES`**
+(mỗi nhóm chỉ cào các PID của riêng nó). Người crawl chọn thuộc tính **theo
+thực thể/nhóm** — không còn lấy tích Đề-các của thực thể × mọi thuộc tính nữa.
+
+Từ viết tắt (giá trị chuỗi có thẻ ngôn ngữ) **chỉ được nhận khi là tiếng Anh
+hoặc không có thẻ ngôn ngữ** (plain literal), lọc ngay trong SPARQL qua
+`FILTER(LANG(?abbr) = "" || LANG(?abbr) = "en")`.
 
 ## 6. Những lưu ý quan trọng khi tự viết client
 

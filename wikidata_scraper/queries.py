@@ -35,10 +35,12 @@ def build_abbr_query(
     f"""
         SELECT ?item ?abbr WHERE {{
             VALUES ?class {{ {values_cls} }}
-            ?item wdt:P31/wdt:P279* ?class .
+            ?item wdt:P31/wdt:P279?/wdt:P279?/wdt:P279?/wdt:P279? ?class .
             ?item wdt:{abbr_property} ?abbr .
 
-            # FILTER(LANG(?abbr) = "en")
+            # Chỉ nhận từ viết tắt có ngôn ngữ là tiếng Anh hoặc không gắn
+            # ngôn ngữ (plain literal). LANG("") = không có thẻ ngôn ngữ.
+            FILTER(LANG(?abbr) = "" || LANG(?abbr) = "en")
         }}
         LIMIT {page_size} OFFSET {offset}
     """
@@ -58,6 +60,28 @@ def build_label_query(items: List[str], chunk: int = 2000) -> List[str]:
                     bd:serviceParam wikibase:language "vi,en".
                 }}
             }}
+        """
+        )
+    return queries
+
+
+def build_sitelinks_query(items: List[str], chunk: int = 2000) -> List[str]:
+    """Query giai đoạn lọc độ nổi tiếng: lấy số sitelinks cho một lô QID.
+
+    `wikibase:sitelinks` là vị từ tính toán của Wikidata Query Service, trả
+    về tổng số sitelinks (chủ yếu là các phiên bản Wikipedia) của một thực thể.
+    """
+    queries = []
+    for i in range(0, len(items), chunk):
+        batch = items[i:i + chunk]
+        values = " ".join(f"wd:{q}" for q in batch)
+        queries.append(
+        f"""
+            SELECT ?item ?sitelinks WHERE {{
+                VALUES ?item {{ {values} }}
+                ?item wikibase:sitelinks ?sitelinks .
+            }}
+            ORDER BY DESC(?sitelinks)
         """
         )
     return queries

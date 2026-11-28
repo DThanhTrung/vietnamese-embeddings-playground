@@ -19,9 +19,14 @@ from .client import WikidataSparqlClient, WikidataSparqlError
 from .config import (
     ABBREVIATION_PROPERTIES,
     DEFAULT_MAX_PAGES,
+    DEFAULT_MAX_POPULAR_ENTITIES,
+    DEFAULT_MIN_SITELINKS,
+    DEFAULT_MIN_POPULAR_COUNT,
     DEFAULT_PAGE_SIZE,
     DEFAULT_SLEEP_SECONDS,
     ENTITY_GROUPS,
+    TEST_ENTITY_GROUPS,
+    GROUP_PROPERTIES,
 )
 
 from .queries import (
@@ -29,7 +34,8 @@ from .queries import (
     normalize_wikidata_url, 
     prop_meta, 
     value_to_text, 
-    build_label_query
+    build_label_query,
+    build_sitelinks_query,
 )
 
 
@@ -46,54 +52,120 @@ class Collector:
         page_size: int = DEFAULT_PAGE_SIZE,
         max_pages: Optional[int] = DEFAULT_MAX_PAGES,
         label_batch: int = _LABEL_BATCH,
+        min_sitelinks: int = DEFAULT_MIN_SITELINKS,
+        max_popular_entities: int = DEFAULT_MAX_POPULAR_ENTITIES,
+        min_popular_count: int = DEFAULT_MIN_POPULAR_COUNT,
     ):
         self.client = client or WikidataSparqlClient()
         self.page_size = page_size
         self.max_pages = max_pages
         self.label_batch = label_batch
+        self.min_sitelinks = min_sitelinks
+        self.max_popular_entities = max_popular_entities
+        self.min_popular_count = min_popular_count
 
     # -- GĐ1: dữ liệu thô cho một nhóm -------------------------------------
-    def _collect_group_raw(self, group_name, group_desc, group_classes):
+    # Mỗi nhóm chỉ cào các thuộc tính được gán riêng cho nó (theo GROUP_PROPERTIES)
+    # thay vì lấy tích Đề-các của thực thể × toàn bộ thuộc tính.
+    def _collect_group_raw(self, group_name, group_desc, group_classes, props):
         records = {}
-        props = [meta[0] for meta in ABBREVIATION_PROPERTIES]
-        # props = ["P1813"]
 
         for prop in props :
             first = True
             for query, offset in iter_abbr_pages(
                 group_classes, prop, self.page_size, self.max_pages
             ) :
-                bindings, _ = self.client.query(query, query_name=f"{group_name}.{prop}.p{offset}")
-                local = 0
-                for b in bindings:
-                    item = normalize_wikidata_url(self.client.binding_value(b, "item") or "")
-                    abbr = value_to_text(self.client.binding_value(b, "abbr") or "")
-                    if not item or not abbr:
-                        continue
-                    key = (item, prop, abbr)
-                    if key in records:
-                        continue
-                    records[key] = {
-                        "group": group_name,
-                        "group_description": group_desc,
-                        "class_qids": ",".join(group_classes),
-                        "item": item,
-                        "item_label": "",
-                        "abbr_property": prop,
-                        "abbr_property_label": _PROP_META.get(prop, (prop, ""))[0],
-                        "abbr_property_description": _PROP_META.get(prop, ("", ""))[1],
-                        "abbreviation": abbr,
-                    }
-                    local += 1
-                print(
-                    f"    [{group_name} | {prop}] page {offset // self.page_size}: "
-                    f"+{local} ({len(records)} lũy kế)"
-                )
-                if len(bindings) < self.page_size:
-                    break
-                if first:  # chỉ sleep cực ngắn giữa các trang của cùng thuộc tính
-                    first = False
+                try :
+                    bindings, _ = self.client.query(query, query_name=f"{group_name}.{prop}.p{offset}")
+                    local = 0
+                    for b in bindings:
+                        item = normalize_wikidata_url(self.client.binding_value(b, "item") or "")
+                        abbr = value_to_text(self.client.binding_value(b, "abbr") or "")
+                        if not item or not abbr:
+                            continue
+                        key = (item, prop, abbr)
+                        if key in records:
+                            continue
+                        records[key] = {
+                            "group": group_name,
+                            "group_description": group_desc,
+                            "class_qids": ",".join(group_classes),
+                            "item": item,
+                            "item_label": "",
+                            "abbr_property": prop,
+                            "abbr_property_label": _PROP_META.get(prop, (prop, ""))[0],
+                            "abbr_property_description": _PROP_META.get(prop, ("", ""))[1],
+                            "abbreviation": abbr,
+                        }
+                        local += 1
+                    print(
+                        f"    [{group_name} | {prop}] page {offset // self.page_size}: "
+                        f"+{local} ({len(records)} lũy kế)"
+                    )
+                    if len(bindings) < self.page_size:
+                        break
+                    if first:  # chỉ sleep cực ngắn giữa các trang của cùng thuộc tính
+                        first = False
+
+                except WikidataSparqlError as e :
+                    return list(records.values())
+
         return list(records.values())
+
+    # -- Đo độ nổi tiếng qua sitelinks --------------------------------------
+    def _sitelinks_pass(self, records):
+        """Lọc bớt thực thể ít nổi tiếng dựa trên số sitelinks.
+
+        Chỉ chạy một lượt: lấy số sitelinks, xếp giảm dần, rồi giữ các thực thể
+        có sitelinks >= min_sitelinks, nhưng không quá max_popular_entities
+        (top-N nổi tiếng nhất). Nếu kết quả quá ít (dưới min_popular_count) thì
+        lấy bù đến đủ min_popular_count thực thể có sitelinks cao nhất, hoặc
+        lấy hết nếu có ít hơn. Trả về các bản ghi thuộc thực thể được giữ.
+        """
+        items = sorted({r["item"] for r in records})
+        sitelinks = {}
+        for batch_no, query in enumerate(build_sitelinks_query(items, self.label_batch)):
+            bindings, _ = self.client.query(query, query_name=f"sitelinks.b{batch_no}")
+            for b in bindings:
+                item = normalize_wikidata_url(self.client.binding_value(b, "item") or "")
+                count = self.client.binding_value(b, "sitelinks")
+                if item and count is not None:
+                    try:
+                        sitelinks[item] = int(count)
+                    except (TypeError, ValueError):
+                        pass
+            print(
+                f"    [sitelinks] batch {batch_no + 1}: "
+                f"đã đo {len(sitelinks)}/{len(items)} thực thể"
+            )
+
+        # Xếp thực thể theo số sitelinks giảm dần.
+        ranked = sorted(items, key=lambda i: sitelinks.get(i, 0), reverse=True)
+        eligible = [i for i in ranked if sitelinks.get(i, 0) >= self.min_sitelinks]
+        keep_popular = eligible[: self.max_popular_entities]
+
+        # Nếu lọc theo ngưỡng được quá ít, lấy bù đủ top min_popular_count.
+        if len(keep_popular) < self.min_popular_count:
+            keep_items = set(ranked[: self.min_popular_count])
+            reason = (
+                f"dưới {self.min_popular_count}, lấy bù top "
+                f"{len(keep_items)} thực thể"
+            )
+        else:
+            keep_items = set(keep_popular)
+            reason = (
+                f"sitelinks >= {self.min_sitelinks} "
+                f"(tối đa {self.max_popular_entities})"
+            )
+
+        keep = [r for r in records if r["item"] in keep_items]
+        for r in keep:
+            r["sitelinks"] = sitelinks.get(r["item"], 0)
+        print(
+            f"    [popularity] {len(records)} bản ghi / {len(items)} thực thể -> "
+            f"giữ {len(keep)} bản ghi / {len(keep_items)} thực thể ({reason})"
+        )
+        return keep
 
     # -- GĐ2: lấy nhãn thực thể theo lô VALUES nhỏ ---------------------------
     def _label_pass(self, records):
@@ -123,14 +195,20 @@ class Collector:
 
         raw = []
         for group_name, label, desc, classes in groups:
-            print(f"\n=== Nhóm: {label} ({group_name}) — class {classes} ===")
+            props = GROUP_PROPERTIES.get(
+                group_name, [meta[0] for meta in ABBREVIATION_PROPERTIES]
+            )
+            print(f"\n=== Nhóm: {label} ({group_name}) — class {classes}")
+            print(f"      thuộc tính: {', '.join(props)}")
             try:
-                raw += self._collect_group_raw(group_name, desc, classes)
+                raw += self._collect_group_raw(group_name, desc, classes, props)
             except WikidataSparqlError as exc:
                 print(f"!! Bỏ qua nhóm {group_name}: {exc}")
                 continue
 
         raw = self._dedupe(raw)
+        print(f"\n=== Lọc độ nổi tiếng qua sitelinks ({len(raw)} bản ghi / {len(set(r['item'] for r in raw))} thực thể) ===")
+        raw = self._sitelinks_pass(raw)
         print(f"\n=== GĐ2: lấy nhãn thực thể cho {len(raw)} bản ghi (={len(set(r['item'] for r in raw))} thực thể) ===")
         self._label_pass(raw)
         return raw
@@ -157,6 +235,7 @@ def write_jsonl(records, path):
 
 def write_csv(records, path):
     headers = ["group", "group_description", "class_qids", "item", "item_label",
+               "sitelinks",
                "abbr_property", "abbr_property_label", "abbr_property_description",
                "abbreviation"]
     with open(path, "w", newline="", encoding="utf-8") as f:
@@ -204,10 +283,20 @@ def collect_abbreviations(
     max_pages=DEFAULT_MAX_PAGES,
     page_size=DEFAULT_PAGE_SIZE,
     sleep_seconds=DEFAULT_SLEEP_SECONDS,
+    min_sitelinks=DEFAULT_MIN_SITELINKS,
+    max_popular_entities=DEFAULT_MAX_POPULAR_ENTITIES,
+    min_popular_count=DEFAULT_MIN_POPULAR_COUNT,
 ):
     """API cấp cao: thu thập + ghi 3 file. Trả về danh sách bản ghi."""
     client = WikidataSparqlClient(sleep_seconds=sleep_seconds)
-    collector = Collector(client=client, page_size=page_size, max_pages=max_pages)
+    collector = Collector(
+        client=client,
+        page_size=page_size,
+        max_pages=max_pages,
+        min_sitelinks=min_sitelinks,
+        max_popular_entities=max_popular_entities,
+        min_popular_count=min_popular_count,
+    )
     records = collector.collect(group_names=group_names)
 
     write_jsonl(records, output_jsonl)

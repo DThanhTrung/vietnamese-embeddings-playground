@@ -11,7 +11,11 @@ import os
 
 from .collector import collect_abbreviations
 from .config import ENTITY_GROUPS, TEST_ENTITY_GROUPS
-
+from .config import (
+    DEFAULT_MAX_PAGES,
+    DEFAULT_PAGE_SIZE,
+    DEFAULT_SLEEP_SECONDS,
+)
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Thu thập mã/từ viết tắt từ Wikidata")
@@ -20,11 +24,11 @@ def main(argv=None):
     #     help="Chỉ chạy các nhóm (phân tách bằng dấu phẩy). Danh sách hợp lệ: "
     #          + ", ".join(g[0] for g in ENTITY_GROUPS) + ".",
     # )
-    parser.add_argument("--max-pages", type=int, default=None,
+    parser.add_argument("--max-pages", type=int, default=DEFAULT_MAX_PAGES,
                         help="Giới hạn số trang/query (None = không giới hạn).")
-    parser.add_argument("--page-size", type=int, default=4000,
+    parser.add_argument("--page-size", type=int, default=DEFAULT_PAGE_SIZE,
                         help="Số dòng mỗi trang (mặc định 4000, giữ nhỏ để tránh 60s).")
-    parser.add_argument("--sleep", type=float, default=1.0,
+    parser.add_argument("--sleep", type=float, default=DEFAULT_SLEEP_SECONDS,
                         help="Giây nghỉ giữa các request (mặc định 1.0).")
     parser.add_argument("--out", default="data",
                         help="Thư mục ghi file kết quả (mặc định data/).")
