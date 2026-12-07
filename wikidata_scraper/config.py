@@ -133,7 +133,7 @@ ABBREVIATION_PROPERTIES = [
 # thay vì lấy tích Đề-các của toàn bộ thực thể × toàn bộ thuộc tính như trước.
 # ---------------------------------------------------------------------------
 GROUP_PROPERTIES = {
-    "airline": ["P229", "P230"],
+    "airline": ["P229"],
     "sports_club": ["P1813"],
     "organization": ["P1813"],
     "government_agency": ["P1813"],

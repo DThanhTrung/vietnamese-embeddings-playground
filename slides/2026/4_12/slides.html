@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cải thiện quá trình thu thập dữ liệu</title>
+<style>
+/* ============================================================
+   THEME: paper
+   Warm cream "paper" background, charcoal ink, terracotta accent.
+   Classic academic / humanities feel. Low glare on a projector.
+   Drop this block in as the <style> of the slide file.
+   ============================================================ */
+:root{
+  --bg:          #f7f2e7;
+  --ink:         #2b2620;
+  --muted:       #7a7267;
+  --accent:      #a64b2a;   /* terracotta */
+  --accent-soft: #f3e3d3;
+  --panel:       #efe8d8;
+  --border:      #dcd2bd;
+  --shadow:      0 1px 3px rgba(60,45,25,.10);
+
+  --font-family: Tahoma, serif;;
+  --mono: "Courier New", monospace;
+  --radius: 6px;
+
+  --title-size: 44px;
+  --body-size:  26px;
+  --pageno-size:24px;
+}
+*{ margin:0; padding:0; box-sizing:border-box; }
+html,body{ height:100%; }
+body{
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--ink);
+  overflow: hidden;
+}
+.slide{
+  position:absolute; inset:0;
+  display:flex; flex-direction:column;
+  align-items:flex-start;
+  padding: 4vh 6vw 5vh;
+  text-align:left;
+  opacity:0; visibility:hidden; pointer-events:none;
+  transition: opacity .5s ease, visibility .5s;
+}
+.slide.active{ opacity:1; visibility:visible; pointer-events:auto; }
+
+.slide.title-slide{ align-items:center; justify-content:center; text-align:center; }
+.slide.title-slide .content{ margin:0; }
+
+.slide-title{
+  flex:0 0 auto;
+  font-size: var(--title-size);
+  font-weight:700;
+  color: var(--ink);
+  border-left: 6px solid var(--accent);
+  padding-left: 18px;
+  margin-bottom: 3vh;
+  line-height:1.2;
+  max-width:82vw;
+}
+.title-slide .slide-title{ border-left:none; padding-left:0; margin-bottom:2.5vh; }
+
+.content{ margin:auto 0; max-width:80vw; }
+
+h1{ font-size: var(--title-size); font-weight:700; color:var(--ink); }
+h2{ font-size: 32px; font-weight:700; color:var(--accent); margin:2.4vh 0 1.2vh; }
+p{ font-size: var(--body-size); line-height:1.5; margin:.6em 0; }
+
+ul.points{
+  list-style:none; font-size: var(--body-size);
+  line-height:1.5; text-align:left;
+}
+ul.points li{ margin:1.6vh 0; }
+ul.points li::before{ content:"-"; color:var(--accent); font-weight:700; margin-right:.8em; }
+ul.points ul{ list-style:none; font-size:22px; color:var(--muted); margin-top:.8vh; padding-left:1.6em; }
+ul.points ul li{ margin:.6vh 0; }
+ul.points ul li::before{ content:"•"; color:var(--accent); margin-right:.7em; }
+.arrow{ font-size:1.15em; margin:0 .3em; color:var(--accent); white-space:nowrap; }
+
+.conclusion{
+  font-size: 30px; font-weight:700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-left:6px solid var(--accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding:.6em 1em; margin:3vh auto 0 auto; max-width:76vw;
+  text-align:left;
+}
+strong{ font-weight:700; }
+
+.pageno{
+  position:fixed; right:28px; bottom:20px;
+  font-size: var(--pageno-size); font-weight:500;
+  color:var(--muted); z-index:10;
+}
+
+.results-slide{ padding:4vh 6vw 5vh; }
+.results-slide .slide-title{ margin-bottom:3vh; }
+.results-slide .content{ width:100%; max-width:none; margin:auto 0; }
+.results-summary{ font-size:18px; color:var(--muted); margin:0 0 1.4vh; }
+.comparison-charts{ display:grid; grid-template-columns:1fr 1fr; gap:2vw; width:100%; }
+.chart-panel{ min-width:0; }
+.chart-panel h2{ font-size:23px; margin:0 0 .4vh; }
+.chart-panel svg{ display:block; width:100%; height:auto; overflow:visible; }
+.chart-panel .gridline{ stroke:#dfe5ea; stroke-width:1; }
+.chart-panel .axis{ stroke:#7b8794; stroke-width:1.2; }
+.chart-panel .tick-label{ fill:var(--muted); font:12px var(--font); text-anchor:middle; }
+.chart-panel .group-label{ fill:var(--ink); font:14px var(--font); }
+.chart-panel .value-label{ fill:var(--ink); font:12px var(--font); }
+.chart-panel .bar-before{ fill:#0b5e8a; }
+.chart-panel .bar-after{ fill:#d97706; }
+.chart-note{ font-size:14px; line-height:1.4; color:var(--muted); margin-top:.4vh; }
+@media (max-width:760px){
+  .results-slide{ padding:6vh 9vw 8vh 9vw; }
+  .comparison-charts{ grid-template-columns:1fr; gap:1vh; }
+  .chart-panel h2{ font-size:17px; }
+  .chart-note{ font-size:12px; }
+}
+</style>
+</head>
+<body>
+
+  <!-- ======= Slide 1: Title / TRƯỜNG CỦA BẠN ======= -->
+  <section class="slide title-slide active" data-title="Cải thiện quá trình thu thập dữ liệu">
+    <div class="slide-title">Cải thiện quá trình<br>thu thập dữ liệu Wikidata</div>
+    <div class="content">
+      <p style="font-size:24px; color:var(--muted); margin-bottom:1vh;">IAI- UET, VNU</p>
+      <p style="font-size:22px; color:var(--muted);">Tháng 12 - 2026</p>
+    </div>
+  </section>
+
+  <!-- ======= Slide 2: Mục tiêu ======= -->
+  <section class="slide" data-title="Mục tiêu">
+    <div class="slide-title">Mục tiêu</div>
+    <div class="content">
+      <ul class="points">
+        <li>Cải thiện quy trình thu thập <strong>thực thể từ Wikidata</strong></li>
+        <li>Thu thập <strong>tên</strong> và <strong>tên viết tắt</strong> của từng thực thể, kèm theo một số thông tin liên quan</li>
+        <li>Chuẩn bị cho các bước thu thập và xử lý dữ liệu tiếp theo</li>
+        <li>Khảo sát các vấn đề còn tồn tại trong bộ dữ liệu thu thập được</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ======= Slide 3: Cải tiến phương pháp ======= -->
+  <section class="slide" data-title="Cải tiến phương pháp">
+    <div class="slide-title">Cải tiến phương pháp thu thập</div>
+    <div class="content">
+      <ul class="points">
+        <li>Giới hạn độ sâu cây trong truy vấn: <span class="arrow">P31 → P279</span> (instance-of → subclass-of)</li>
+        <li>Lọc nhóm thực thể: bỏ nhóm thừa, bổ sung nhóm giàu thông tin</li>
+        <li>Lọc độ nổi tiếng bằng <strong>sitelinks</strong>
+          <ul>
+            <li>Sitelinks đo số liên kết trên hệ sinh thái Wiki trỏ đến một thực thể</li>
+            <li>Số sitelinks càng lớn, thực thể càng nổi tiếng</li>
+          </ul>
+        </li>
+        <li>Đặt điều kiện lọc <strong>DISTINCT</strong> (tên, tên viết tắt) để tránh trùng tên</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ======= Slide 4: Kết quả + kết luận ======= -->
+  <section class="slide results-slide" data-title="Kết quả">
+    <div class="slide-title">Kết quả</div>
+    <div class="content">
+      <!-- <p class="results-summary">Sitelinks làm số bản ghi giảm từ <strong>23.221</strong> xuống <strong>962</strong>; phân phối theo nhóm vẫn lệch mạnh. Hai biểu đồ dùng chung thứ tự nhóm và thang logarit.</p> -->
+      <div class="comparison-charts" role="group" aria-label="So sánh số lượng thực thể theo nhóm trước và sau khi lọc sitelinks">
+        <div class="chart-panel">
+          <h2>Trước khi lọc sitelinks</h2>
+          <svg viewBox="0 0 520 390" role="img" aria-labelledby="before-title before-desc">
+            <title id="before-title">Số lượng theo nhóm trước khi lọc sitelinks</title>
+            <desc id="before-desc">Biểu đồ thanh ngang theo thang logarit, gồm 12 nhóm thực thể.</desc>
+            <line class="axis" x1="150" y1="70" x2="410" y2="70"/>
+            <line class="gridline" x1="150" y1="70" x2="150" y2="365"/><line class="gridline" x1="218" y1="70" x2="218" y2="365"/><line class="gridline" x1="280" y1="70" x2="280" y2="365"/><line class="gridline" x1="345" y1="70" x2="345" y2="365"/><line class="gridline" x1="410" y1="70" x2="410" y2="365"/>
+            <text class="tick-label" x="150" y="60">0</text><text class="tick-label" x="218" y="60">10</text><text class="tick-label" x="280" y="60">100</text><text class="tick-label" x="345" y="60">1k</text><text class="tick-label" x="410" y="60">10k</text>
+            <text class="group-label" x="2" y="91">Tổ chức</text><rect class="bar-before" x="150" y="80" width="249" height="14" rx="3"/><text class="value-label" x="404" y="91">6.838</text>
+            <text class="group-label" x="2" y="115">Sân bay</text><rect class="bar-before" x="150" y="104" width="252" height="14" rx="3"/><text class="value-label" x="407" y="115">7.524</text>
+            <text class="group-label" x="2" y="139">Tạp chí khoa học</text><rect class="bar-before" x="150" y="128" width="232" height="14" rx="3"/><text class="value-label" x="387" y="139">3.704</text>
+            <text class="group-label" x="2" y="163">Hãng hàng không</text><rect class="bar-before" x="150" y="152" width="225" height="14" rx="3"/><text class="value-label" x="380" y="163">2.872</text>
+            <text class="group-label" x="2" y="187">Cơ quan nhà nước</text><rect class="bar-before" x="150" y="176" width="191" height="14" rx="3"/><text class="value-label" x="346" y="187">866</text>
+            <text class="group-label" x="2" y="211">Tổ chức phi chính phủ</text><rect class="bar-before" x="150" y="200" width="158" height="14" rx="3"/><text class="value-label" x="313" y="211">272</text>
+            <text class="group-label" x="2" y="235">Công ty</text><rect class="bar-before" x="150" y="224" width="165" height="14" rx="3"/><text class="value-label" x="320" y="235">344</text>
+            <text class="group-label" x="2" y="259">Trường đại học</text><rect class="bar-before" x="150" y="248" width="146" height="14" rx="3"/><text class="value-label" x="301" y="259">172</text>
+            <text class="group-label" x="2" y="283">Công ty đại chúng</text><rect class="bar-before" x="150" y="272" width="145" height="14" rx="3"/><text class="value-label" x="300" y="283">168</text>
+            <text class="group-label" x="2" y="307">Câu lạc bộ thể thao</text><rect class="bar-before" x="150" y="296" width="132" height="14" rx="3"/><text class="value-label" x="287" y="307">106</text>
+            <text class="group-label" x="2" y="331">Bệnh</text><rect class="bar-before" x="150" y="320" width="85" height="14" rx="3"/><text class="value-label" x="240" y="331">19</text>
+            <text class="group-label" x="2" y="355">Sàn giao dịch CK</text><rect class="bar-before" x="150" y="344" width="62" height="14" rx="3"/><text class="value-label" x="217" y="355">8</text>
+          </svg>
+        </div>
+        <div class="chart-panel">
+          <h2>Sau khi lọc sitelinks</h2>
+          <svg viewBox="0 0 520 390" role="img" aria-labelledby="after-title after-desc">
+            <title id="after-title">Số lượng theo nhóm sau khi lọc sitelinks</title>
+            <desc id="after-desc">Biểu đồ thanh ngang theo cùng thang logarit và thứ tự nhóm như biểu đồ trước lọc.</desc>
+            <line class="axis" x1="150" y1="70" x2="410" y2="70"/>
+            <line class="gridline" x1="150" y1="70" x2="150" y2="365"/><line class="gridline" x1="218" y1="70" x2="218" y2="365"/><line class="gridline" x1="280" y1="70" x2="280" y2="365"/><line class="gridline" x1="345" y1="70" x2="345" y2="365"/><line class="gridline" x1="410" y1="70" x2="410" y2="365"/>
+            <text class="tick-label" x="150" y="60">0</text><text class="tick-label" x="218" y="60">10</text><text class="tick-label" x="280" y="60">100</text><text class="tick-label" x="345" y="60">1k</text><text class="tick-label" x="410" y="60">10k</text>
+            <text class="group-label" x="2" y="91">Tổ chức</text><rect class="bar-after" x="150" y="80" width="165" height="14" rx="3"/><text class="value-label" x="320" y="91">347</text>
+            <text class="group-label" x="2" y="115">Sân bay</text><rect class="bar-after" x="150" y="104" width="158" height="14" rx="3"/><text class="value-label" x="313" y="115">268</text>
+            <text class="group-label" x="2" y="139">Tạp chí khoa học</text><rect class="bar-after" x="150" y="128" width="55" height="14" rx="3"/><text class="value-label" x="210" y="139">6</text>
+            <text class="group-label" x="2" y="163">Hãng hàng không</text><rect class="bar-after" x="150" y="152" width="140" height="14" rx="3"/><text class="value-label" x="295" y="163">124</text>
+            <text class="group-label" x="2" y="187">Cơ quan nhà nước</text><rect class="bar-after" x="150" y="176" width="74" height="14" rx="3"/><text class="value-label" x="229" y="187">13</text>
+            <text class="group-label" x="2" y="211">Tổ chức phi chính phủ</text><rect class="bar-after" x="150" y="200" width="87" height="14" rx="3"/><text class="value-label" x="242" y="211">21</text>
+            <text class="group-label" x="2" y="235">Công ty</text><rect class="bar-after" x="150" y="224" width="65" height="14" rx="3"/><text class="value-label" x="220" y="235">9</text>
+            <text class="group-label" x="2" y="259">Trường đại học</text><rect class="bar-after" x="150" y="248" width="20" height="14" rx="3"/><text class="value-label" x="175" y="259">1</text>
+            <text class="group-label" x="2" y="283">Công ty đại chúng</text><rect class="bar-after" x="150" y="272" width="39" height="14" rx="3"/><text class="value-label" x="194" y="283">3</text>
+            <text class="group-label" x="2" y="307">Câu lạc bộ thể thao</text><text class="value-label" x="155" y="307">0</text>
+            <text class="group-label" x="2" y="331">Bệnh lý</text><rect class="bar-after" x="150" y="320" width="68" height="14" rx="3"/><text class="value-label" x="223" y="331">10</text>
+            <text class="group-label" x="2" y="355">sàn giao dịch CK</text><rect class="bar-after" x="150" y="344" width="30" height="14" rx="3"/><text class="value-label" x="185" y="355">2</text>
+          </svg>
+        </div>
+      </div>
+      <p class="results-summary">Sitelinks làm số bản ghi giảm từ <strong>23.221</strong> xuống <strong>962</strong>; phân phối theo nhóm vẫn lệch mạnh. Hai biểu đồ dùng chung thứ tự nhóm và thang logarit.</p>
+    </div>
+  </section>
+
+  <!-- ======= Slide 5: Vấn đề - thiếu tên viết tắt ======= -->
+  <section class="slide" data-title="Thiếu tên viết tắt">
+    <div class="slide-title">Vấn đề: thiếu tên viết tắt</div>
+    <div class="content">
+      <ul class="points">
+        <li>Nhiều thực thể phổ biến thiếu thuộc tính viết tắt:
+          <ul>
+            <li>Viện Trí tuệ Nhân tạo <span class="arrow">→</span> không có tên viết tắt "IAI"</li>
+            <li>Knowledge-Based Systems <span class="arrow">→</span> không có thuộc tính viết tắt ISO 4 <i>(Knowl.-Based Syst.)</i></li>
+            <li>Manchester United <span class="arrow">→</span> không có biệt danh "MUN"</li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ======= Slide 6: Vấn đề - chất lượng dữ liệu ======= -->
+  <section class="slide" data-title="Chất lượng dữ liệu">
+    <div class="slide-title">Vấn đề: chất lượng dữ liệu</div>
+    <div class="content">
+      <ul class="points">
+        <li>Một số nhóm có hiện tượng lệch miền
+          <ul>
+            <li>Tạp chí chủ yếu là y học &amp; kinh tế</li>
+          </ul>
+        </li>
+        <li>Khuôn mẫu viết tắt đa dạng, <strong>khó lọc thủ công</strong> dựa trên luật tất định
+          <ul>
+            <li><strong>CtgWikiCom</strong> - Chattogram Wikimedia Community (cộng đồng Wikimedia tại Chattogram)</li>
+            <li><strong>DUN III</strong> - Division of United Nations III (Ủy ban Thứ ba của Đại hội đồng LHQ)</li>
+            <li><strong>UC Bekerly</strong> - Đại học California tại Berkeley</li>
+          </ul>
+        </li>
+        <li>Các điều kiện lọc có thể loại bỏ các thực thể hữu ích
+          <ul>
+            <li>Liên đoàn bóng đá Nam Mỹ có tên viết tắt CONMEBOL bị nhận diện là tiếng Catalan</li>
+          </ul>
+        </li>
+        <li>Quan hệ giữa thực thể và nhóm đôi khi nhập nhằng
+          <ul>
+            <li>Một thực thể có thể thuộc nhiều nhóm: đại học vừa là <strong>đại học</strong> vừa là <strong>tổ chức</strong></li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ======= Slide: Chất lượng dữ liệu (tiếp) ======= -->
+  <section class="slide" data-title="Chất lượng dữ liệu (tiếp)">
+    <div class="slide-title">Vấn đề: chất lượng dữ liệu (tiếp)</div>
+    <div class="content">
+      <ul class="points">
+        <li>Một thực thể có thể có nhiều tên viết tắt đều hợp lệ
+          <ul>
+            <li>UC Berkeley: <strong>UCLA</strong>, <strong>UC Berkeley</strong></li>
+            <li>Nhà nước Hồi giáo ở Iraq và Levant: <strong>IS</strong>, <strong>ISIL</strong></li>
+          </ul>
+        </li>
+        <li>Chữ viết tắt đôi khi nhầm lẫn giữa các ngôn ngữ
+          <ul>
+            <li>World Federation of United Nations Associations: <strong>WFUNA</strong> / <strong>FMANU</strong> (viết tắt tiếng Pháp)</li>
+          </ul>
+        </li>
+        <li>Quá trình truy vấn dữ liệu không ổn định
+          <ul>
+            <li>Mỗi lần thu thập có thể trả về kết quả khác nhau</li>
+            <li>Thời gian chạy truy vấn phụ thuộc vào tốc độ máy chủ và chất lượng đường truyền</li>
+          </ul>
+        </li>
+        <li>Đa số thực thể ít phổ biến, viết tắt không thông dụng</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ======= Slide 9: Ví dụ tên viết tắt ======= -->
+  <section class="slide" data-title="Ví dụ tên viết tắt">
+    <div class="slide-title">Ví dụ tên viết tắt thu được</div>
+    <div class="content">
+      <ul class="points">
+        <li>Tổ chức
+          <ul>
+            <li>German Association for the Protection of Intellectual Property <span class="arrow">→</span> GRUR e.V.</li>
+          </ul>
+        </li>
+
+        <li>Tạp chí khoa học
+          <ul>
+            <li>Aquatic Toxicology <span class="arrow">→</span> Aquat. Toxicol.</li>
+            <li>Vox Sanguinis <span class="arrow">→</span> Vox Sang.</li>
+          </ul>
+        </li>
+        <li>Cơ quan nhà nước
+          <ul>
+            <li>Santa Cruz Regional 9-1-1 <span class="arrow">→</span> SCR 9-1-1</li>
+            <li>Census and Statistic Department <span class="arrow">→</span> C&amp;SD</li>
+            <li>Estonian Education and Research Network <span class="arrow">→</span> EENet</li>
+          </ul>
+        </li>
+        <li>Công ty đại chúng
+          <ul>
+            <li>Naipu Mining <span class="arrow">→</span> 300818.SZ (mã chứng khoán)</li>
+            <li>CLN Energy Limited <span class="arrow">→</span> 544347</li>
+          </ul>
+        </li>
+        <li>Trường đại học
+          <ul>
+            <li>Đại học công nghệ Delft <span class="arrow">→</span> TU Delft</li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+
+  <!-- ======= Slide 10: Dự kiến tương lai ======= -->
+  <section class="slide" data-title="Dự kiến tương lai">
+    <div class="slide-title">Kế hoạch dự kiến trong tương lai</div>
+    <div class="content">
+      <ul class="points">
+        <li>Giới hạn còn <strong>~1000</strong> thực thể</li>
+        <li>Thu thập tài liệu trên trình duyệt Brave, giá <strong>$5 / 1000 truy vấn</strong>
+          <ul>
+            <li>Mỗi thực thể <span class="arrow">→</span> truy vấn trả về 20 tài liệu</li>
+            <li>Lấy dữ liệu bằng beautifulsoup, lxml…</li>
+          </ul>
+        </li>
+        <li>Hoán đổi tên thực thể <span class="arrow">↔</span> tên viết tắt</li>
+      </ul>
+    </div>
+  </section>
+
+  <!--============================ CONTROLS ============================-->
+  <div class="pageno" id="pageno"></div>
+
+<script>
+  // ============ NAVIGATION (buttons only — never the background) ============
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var total = slides.length;
+  var current = 0;
+
+  function show(i){
+    current = (i + slides.length) % slides.length;
+    slides.forEach(function(s, idx){
+      s.classList.toggle('active', idx === current);
+    });
+    document.getElementById('pageno').textContent = (current + 1) + ' / ' + total;
+  }
+
+  function go(delta){ show(current + delta); }
+
+  // Chuyển slide chỉ bằng phím mũi tên trái/phải.
+  // Bấm chuột vào bất kỳ đâu (kể cả phần nền) KHÔNG đổi slide.
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'ArrowRight') show(current + 1);
+    if(e.key === 'ArrowLeft')  show(current - 1);
+  });
+
+  show(0);
+</script>
+</body>
+</html>

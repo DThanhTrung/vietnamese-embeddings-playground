@@ -35,7 +35,7 @@ def build_abbr_query(
     f"""
         SELECT ?item ?abbr WHERE {{
             VALUES ?class {{ {values_cls} }}
-            ?item wdt:P31/wdt:P279?/wdt:P279?/wdt:P279?/wdt:P279? ?class .
+            ?item wdt:P31/wdt:P279? ?class .
             ?item wdt:{abbr_property} ?abbr .
 
             # Chỉ nhận từ viết tắt có ngôn ngữ là tiếng Anh hoặc không gắn
