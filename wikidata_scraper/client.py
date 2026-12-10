@@ -10,6 +10,7 @@ Xử lý:
   - Timeout của request (socket) để không treo mãi.
 """
 
+import http.client
 import json
 import time
 import urllib.error
@@ -104,6 +105,14 @@ class WikidataSparqlClient:
             except urllib.error.URLError as exc:
                 last_error = exc
                 print(f"[{query_name}] URLError (attempt {attempt}): {exc.reason}")
+            except http.client.HTTPException as exc:
+                # IncompleteRead / RemoteDisconnected / BadStatusLine...: phản
+                # hồi bị ngắt giữa chừng (thường do connection reset hoặc query
+                # trả data rất lớn). Lỗi tạm thời -> retry, không crash.
+                last_error = exc
+                wait = min(2 ** attempt, 30)
+                print(f"[{query_name}] HTTP kết nối ngắt ({type(exc).__name__}), chờ {wait}s, thử lại...")
+                time.sleep(wait)
             except (json.JSONDecodeError, TimeoutError) as exc:
                 last_error = exc
                 print(f"[{query_name}] decode/timeout lỗi (attempt {attempt}): {exc}")
