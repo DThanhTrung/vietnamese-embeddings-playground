@@ -8,8 +8,8 @@ Quy trình đầy đủ:
   3. Gộp Clickstream theo tháng -> {title: tổng lượt truy cập}.
   4. Với mỗi thực thể có bài: gọi XTools ArticleInfo + MediaWiki Revisions
      -> gom các chỉ số THÔ.
-  5. Chuẩn hoá quantile + gộp trọng số -> `popularity_score`.
-  6. Lấy số `wikibase:statements` của thực thể theo từng lô.
+    5. Lấy số `wikibase:statements` của thực thể theo từng lô.
+    6. Chuẩn hoá quantile + gộp trọng số -> `popularity_score`.
   7. Ghi CSV với đủ trường RAW (phục vụ trực quan/báo cáo) + trường chuẩn
      hoá + điểm tổng hợp.
 
@@ -35,8 +35,8 @@ _STATEMENT_BATCH_SIZE = 500
 
 # ---------------------------------------------------------------------------
 # CỘT CSV DÙNG Ở GIAI ĐOẠN HIỆN TẠI
-# Bước 4 (XTools/revisions) và 5 (scoring) tạm thời BỊ COMMENT vì quá chậm —
-# ghi metadata, clickstream_views (bước 3) và wikibase_statements (bước 6).
+# Bước 4 (XTools/revisions) tạm thời BỊ COMMENT vì quá chậm —
+# ghi metadata, clickstream_views, wikibase_statements và điểm nổi tiếng.
 # ---------------------------------------------------------------------------
 CSV_HEADERS = [
     # ---- metadata nhóm & thực thể (bước 1+2) ----
@@ -44,8 +44,10 @@ CSV_HEADERS = [
     "item", "item_label", "wikititle",
     # ---- dữ liệu bước 3: Clickstream ----
     "clickstream_views",  # tổng lượt truy cập trong các file local (bước 3)
-    # ---- dữ liệu bước 6: Wikidata ----
+    # ---- dữ liệu bước 5: Wikidata ----
     "wikibase_statements",  # số statement khai báo trên Wikidata
+    # ---- dữ liệu bước 7: chuẩn hoá + điểm tổng hợp ----
+    "norm_views", "norm_statements", "popularity_score",
 ]
 
 
@@ -65,10 +67,10 @@ CSV_HEADERS = [
 #     "distinct_editors",   # MediaWiki: số NB tác giả khác nhau trong cửa sổ (giữ raw)
 #     "minor_edits",        # MediaWiki: số lần sửa minor trong cửa sổ (giữ raw)
 #     "clickstream_views",  # Clickstream: tổng lượt truy cập trong cửa sổ
-#     # ---- chỉ số đã chuẩn hoá + điểm gộp (bước 5) ----
+#     # ---- chỉ số đã chuẩn hoá + điểm gộp (bước 7) ----
 #     "norm_views",         # quantile(views) 0..1
-#     "norm_revisions",     # quantile(revisions) 0..1
-#     "popularity_score",   # 0.5*norm_views + 0.5*norm_revisions
+#     "norm_statements",    # quantile(wikibase_statements) 0..1
+#     "popularity_score",   # 0.5*norm_views + 0.5*norm_statements
 # ]
 
 
@@ -141,15 +143,8 @@ def run_pipeline(
     #     if idx % 100 == 0:
     #         print(f"   ... {idx}/{len(records)}: {qid} {title}")
 
-    # -----------------------------------------------------------------------
-    # [BƯỚC 5] Chuẩn hoá quantile + gộp trọng số => popularity_score.
-    #   Cũng tạm COMMENT, chỉ cần khi đã có dữ liệu từ bước 4.
-    # -----------------------------------------------------------------------
-    # print("\n=== BƯỚC 5: tính điểm độ nổi tiếng ===")
-    # records = compute_popularity(records)
-
-    # ---------------- Bước 6: lấy số Wikidata statements theo lô ---------
-    print("\n=== BƯỚC 6: lấy wikibase:statements theo lô ===")
+    # ---------------- Bước 5: lấy số Wikidata statements theo lô ---------
+    print("\n=== BƯỚC 5: lấy wikibase:statements theo lô ===")
     statement_counts = {r["item"]: None for r in records}
     qids = list(statement_counts)
     valid_qids = [qid for qid in qids if re.fullmatch(r"Q\d+", qid)]
@@ -190,6 +185,10 @@ def run_pipeline(
 
     for record in records:
         record["wikibase_statements"] = statement_counts.get(record["item"])
+
+    # ---------------- Bước 6: tính điểm độ nổi tiếng ----------------------
+    print("\n=== BƯỚC 6: chuẩn hoá quantile và tính popularity_score ===")
+    records = compute_popularity(records)
 
     # ---------------- Bước 7: ghi CSV (TSV) -------------------------------
     print(f"\n=== BƯỚC 7: ghi CSV -> {out_csv} ===")

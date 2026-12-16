@@ -56,12 +56,11 @@ DEFAULT_SLEEP_SECONDS = 1.0
 # ---------------------------------------------------------------------------
 # (3) ĐIỂM ĐỘ NỔI TIẾNG (COMPOSITE SCORE)
 # ---------------------------------------------------------------------------
-# Trong văn bản chốt chỉ dùng 2 thước: lượt xem clickstream + revisions.
-# Mỗi phần trọng số 0.5 (đã chuẩn hoá quantile). editors vẫn giữ raw, không
-# góp vào điểm.
+# Điểm độ nổi tiếng dùng lượt xem clickstream và số Wikidata statements.
+# Mỗi phần có trọng số 0.5 sau khi chuẩn hoá quantile.
 POPULARITY_WEIGHTS = {
     "views": 0.5,       # norm(clickstream views)
-    "revisions": 0.5,   # norm(revisions trong cửa sổ)
+    "statements": 0.5,  # norm(wikibase:statements)
 }
 
 # ---------------------------------------------------------------------------
