@@ -70,8 +70,8 @@ def collect_entity_results(
         raise ValueError(f"count phải nằm trong khoảng 1..{RESULT_COUNT}.")
 
     query = f'"{clean_name}"'
-    # if clean_group_name:
-    #     query = f'"{clean_group_name}" ' + query
+    if clean_group_name:
+        query = f'"{clean_group_name}" ' + query
     payload = client.search(
         q=query,
         count=count,
