@@ -22,9 +22,15 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--start", type=int, default=0, help="Vị trí bắt đầu, từ 0")
     parser.add_argument("--limit", type=int, help="Số thực thể tối đa cần xử lý")
+    parser.add_argument(
+        "--retry-failed",
+        action="store_true",
+        default=False,
+        help="Thử lại các batch lỗi đã lưu cạnh file đầu ra",
+    )
     args = parser.parse_args(argv)
 
-    if not os.path.exists(args.tsv):
+    if not args.retry_failed and not os.path.exists(args.tsv):
         parser.error(f"File TSV không tồn tại: {args.tsv}")
 
     collect_abbreviations(
@@ -34,6 +40,7 @@ def main(argv: list[str] | None = None) -> None:
         batch_size=args.batch_size,
         start=args.start,
         limit=args.limit,
+        retry_failed=args.retry_failed,
     )
 
 

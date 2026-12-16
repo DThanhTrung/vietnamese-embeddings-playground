@@ -3,7 +3,10 @@
 import csv
 import json
 import math
+import threading
+import time
 from pathlib import Path
+from typing import Any
 
 from .client import AbbreviationsClient
 from .config import (
@@ -11,7 +14,9 @@ from .config import (
     DEFAULT_MODEL,
     DEFAULT_OUT,
     DEFAULT_TSV,
+    BATCH_TIMEOUT_SECONDS,
     MIN_POPULARITY_SCORE,
+    REQUEST_DELAY_SECONDS,
 )
 
 
@@ -53,6 +58,55 @@ def load_entities(
     return entities[start:] if limit is None else entities[start:start + limit]
 
 
+def _generate_batch_with_timeout(
+    client: AbbreviationsClient,
+    batch: list[str],
+) -> list[dict[str, Any]]:
+    """Run one request with a hard wait limit, without blocking later batches."""
+    completed = threading.Event()
+    outcome: dict[str, Any] = {}
+
+    def generate() -> None:
+        try:
+            outcome["results"] = client.generate_batch(batch)
+        except Exception as error:
+            outcome["error"] = error
+        finally:
+            completed.set()
+
+    threading.Thread(target=generate, daemon=True).start()
+    if not completed.wait(BATCH_TIMEOUT_SECONDS):
+        raise TimeoutError(f"Batch vượt quá {BATCH_TIMEOUT_SECONDS} giây")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["results"]
+
+
+def _write_failed_batches(path: Path, batches: list[dict[str, Any]]) -> None:
+    with path.open("w", encoding="utf-8", newline="\n") as destination:
+        for batch in batches:
+            destination.write(json.dumps(batch, ensure_ascii=False) + "\n")
+
+
+def _load_failed_batches(path: Path) -> list[dict[str, Any]]:
+    batches: list[dict[str, Any]] = []
+    if not path.exists():
+        return batches
+    with path.open("r", encoding="utf-8") as source:
+        for line in source:
+            try:
+                batch = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if (
+                isinstance(batch, dict)
+                and isinstance(batch.get("entities"), list)
+                and all(isinstance(entity, str) for entity in batch["entities"])
+            ):
+                batches.append(batch)
+    return batches
+
+
 def collect_abbreviations(
     tsv_path: str | Path = DEFAULT_TSV,
     output_path: str | Path = DEFAULT_OUT,
@@ -62,30 +116,72 @@ def collect_abbreviations(
     limit: int | None = None,
     api_key: str | None = None,
     client: AbbreviationsClient | None = None,
+    retry_failed: bool = False,
 ) -> int:
     """Generate and write one JSON object per entity to a JSONL output file."""
     if batch_size <= 0:
         raise ValueError("batch_size phải lớn hơn 0")
 
-    entities = load_entities(tsv_path, start=start, limit=limit)
-    if not entities:
-        print("Không có thực thể nào cần xử lý.")
-        return 0
-
-    model_client = client or AbbreviationsClient(api_key=api_key, model=model)
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
+    failed_path = output.with_name(f"{output.stem}.failed.jsonl")
 
+    if retry_failed:
+        pending_batches = _load_failed_batches(failed_path)
+        if not pending_batches:
+            print(f"Không có batch lỗi trong {failed_path}.")
+            return 0
+        output_mode = "a"
+        batches = [batch["entities"] for batch in pending_batches]
+    else:
+        entities = load_entities(tsv_path, start=start, limit=limit)
+        if not entities:
+            print("Không có thực thể nào cần xử lý.")
+            return 0
+        output_mode = "w"
+        batches = [
+            entities[offset:offset + batch_size]
+            for offset in range(0, len(entities), batch_size)
+        ]
+
+    model_client = client or AbbreviationsClient(api_key=api_key, model=model)
     processed = 0
-    with output.open("w", encoding="utf-8", newline="\n") as destination:
-        for offset in range(0, len(entities), batch_size):
-            batch = entities[offset:offset + batch_size]
-            results = model_client.generate_batch(batch)
-            for result in results:
-                destination.write(json.dumps(result, ensure_ascii=False) + "\n")
-            destination.flush()
-            processed += len(batch)
-            print(f"Đã xử lý {processed}/{len(entities)} thực thể.")
+    failed_batches: list[dict[str, Any]] = []
+    with output.open(output_mode, encoding="utf-8", newline="\n") as destination:
+        for batch_number, batch in enumerate(batches, start=1):
+            try:
+                results = _generate_batch_with_timeout(model_client, batch)
+            except Exception as error:
+                failed_batches.append({
+                    "batch": batch_number,
+                    "entities": batch,
+                    "error": f"{type(error).__name__}: {error}",
+                })
+                if not retry_failed:
+                    with failed_path.open("a", encoding="utf-8", newline="\n") as failures:
+                        failures.write(
+                            json.dumps(failed_batches[-1], ensure_ascii=False) + "\n"
+                        )
+                        failures.flush()
+                print(
+                    f"Bỏ qua batch {batch_number}/{len(batches)} "
+                    f"({type(error).__name__}); đã lưu để thử lại."
+                )
+            else:
+                for result in results:
+                    destination.write(json.dumps(result, ensure_ascii=False) + "\n")
+                destination.flush()
+                processed += len(batch)
+                print(f"Đã xử lý thành công {processed} thực thể.")
+            finally:
+                if batch_number < len(batches):
+                    print(f"Chờ {REQUEST_DELAY_SECONDS} giây trước request tiếp theo.")
+                    time.sleep(REQUEST_DELAY_SECONDS)
+
+    if retry_failed:
+        _write_failed_batches(failed_path, failed_batches)
 
     print(f"Đã ghi {processed} kết quả vào {output}.")
+    if failed_batches:
+        print(f"Còn {len(failed_batches)} batch lỗi trong {failed_path}.")
     return processed

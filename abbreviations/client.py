@@ -7,7 +7,13 @@ from typing import Any
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from .config import API_BASE_URL, API_KEY_ENV, DEFAULT_MODEL, SYSTEM_PROMPT
+from .config import (
+    API_BASE_URL,
+    API_KEY_ENV,
+    BATCH_TIMEOUT_SECONDS,
+    DEFAULT_MODEL,
+    SYSTEM_PROMPT,
+)
 
 
 class AbbreviationsClient:
@@ -28,7 +34,12 @@ class AbbreviationsClient:
             raise RuntimeError(
                 f"Thiếu {API_KEY_ENV} trong môi trường hoặc file .env"
             )
-        self.client = OpenAI(base_url=API_BASE_URL, api_key=api_key)
+        self.client = OpenAI(
+            base_url=API_BASE_URL,
+            api_key=api_key,
+            timeout=BATCH_TIMEOUT_SECONDS,
+            max_retries=0,
+        )
 
     def generate_batch(self, entities: list[str]) -> list[dict[str, Any]]:
         response = self.client.chat.completions.create(
