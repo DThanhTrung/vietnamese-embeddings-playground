@@ -3,7 +3,13 @@
 import argparse
 from pathlib import Path
 
-from .config import DEFAULT_ERRORS, DEFAULT_INPUT, DEFAULT_OUTPUT, DEFAULT_TIMEOUT_SECONDS
+from .config import (
+    DEFAULT_ENTITY_SLEEP_SECONDS,
+    DEFAULT_ERRORS,
+    DEFAULT_INPUT,
+    DEFAULT_OUTPUT,
+    DEFAULT_TIMEOUT_SECONDS,
+)
 from .pipeline import run_pipeline
 
 
@@ -23,6 +29,12 @@ def main(argv: list[str] | None = None) -> None:
         help=f"Timeout HTTP theo giây (mặc định {DEFAULT_TIMEOUT_SECONDS}).",
     )
     parser.add_argument("--sleep", type=float, default=1.0, help="Khoảng nghỉ giữa các URL.")
+    parser.add_argument(
+        "--entity-sleep",
+        type=float,
+        default=DEFAULT_ENTITY_SLEEP_SECONDS,
+        help=f"Khoảng nghỉ giữa các thực thể (mặc định {DEFAULT_ENTITY_SLEEP_SECONDS} giây).",
+    )
     parser.add_argument("--start", type=int, default=0, help="QID bắt đầu, chỉ số từ 0.")
     parser.add_argument("--limit", type=int, help="Số QID tối đa; mặc định xử lý toàn bộ.")
     args = parser.parse_args(argv)
@@ -38,6 +50,7 @@ def main(argv: list[str] | None = None) -> None:
         sleep_seconds=args.sleep,
         start=args.start,
         limit=args.limit,
+        entity_sleep_seconds=args.entity_sleep,
     )
 
 

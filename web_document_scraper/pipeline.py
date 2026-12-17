@@ -2,8 +2,8 @@
 
 Pipeline đọc JSONL Brave, lọc ngôn ngữ vi, nhóm theo QID, tải các URL theo
 từng thực thể, dùng Trafilatura trích nội dung chính và ghi một record JSONL
-cho mỗi URL thành công hoặc thất bại. Khi một URL của thực thể lỗi, ghi lỗi
-rồi bỏ các URL còn lại của QID đó.
+cho mỗi URL thành công hoặc thất bại. Khi một URL lỗi, ghi lỗi rồi tiếp tục
+tải các URL còn lại của cùng thực thể.
 """
 
 import json
@@ -15,7 +15,14 @@ from typing import Any
 import requests
 
 from .collector import load_vietnamese_results
-from .config import DEFAULT_ERRORS, DEFAULT_INPUT, DEFAULT_OUTPUT, DEFAULT_TIMEOUT_SECONDS, USER_AGENT
+from .config import (
+    DEFAULT_ENTITY_SLEEP_SECONDS,
+    DEFAULT_ERRORS,
+    DEFAULT_INPUT,
+    DEFAULT_OUTPUT,
+    DEFAULT_TIMEOUT_SECONDS,
+    USER_AGENT,
+)
 from .content import PageFetchError, fetch_main_content
 
 
@@ -55,17 +62,20 @@ def run_pipeline(
     sleep_seconds: float = 1.0,
     start: int = 0,
     limit: int | None = None,
+    entity_sleep_seconds: float = DEFAULT_ENTITY_SLEEP_SECONDS,
 ) -> dict[str, int]:
     """Tải URL tiếng Việt và lưu phần nội dung chính; trả thống kê pipeline.
 
     `start` và `limit` tính theo số QID sau khi lọc ngôn ngữ. Nếu tải URL nào
-    trong một QID bị exception, ghi lỗi cho URL đó, bỏ URL còn lại của QID và
-    tiếp tục QID kế tiếp.
+    bị exception, ghi lỗi cho URL đó rồi tiếp tục URL kế tiếp trong cùng QID.
+    Nghỉ `entity_sleep_seconds` giữa các QID để giới hạn tốc độ request.
     """
     if timeout_seconds <= 0:
         raise ValueError("timeout_seconds phải lớn hơn 0.")
     if sleep_seconds < 0:
         raise ValueError("sleep_seconds không được âm.")
+    if entity_sleep_seconds < 0:
+        raise ValueError("entity_sleep_seconds không được âm.")
     if start < 0 or (limit is not None and limit < 0):
         raise ValueError("start và limit không được âm.")
 
@@ -85,13 +95,14 @@ def run_pipeline(
     records_written = 0
     pages_fetched = 0
     entity_errors = 0
+    url_errors = 0
     with Path(output_path).open("w", encoding="utf-8", newline="\n") as output:
         with Path(errors_path).open("w", encoding="utf-8", newline="\n") as errors:
             for input_error in input_errors:
                 errors.write(json.dumps(input_error, ensure_ascii=False) + "\n")
 
             for entity_index, qid in enumerate(selected_qids, start=1):
-                entity_failed = False
+                entity_had_error = False
                 seen_urls: set[str] = set()
                 for source in groups[qid]:
                     source_url = source["source_url"]
@@ -107,6 +118,7 @@ def run_pipeline(
                             session=session,
                             timeout_seconds=timeout_seconds,
                         )
+                        pages_fetched += 1
                         record = _make_output_record(
                             source=source,
                             final_url=str(page["final_url"]),
@@ -116,8 +128,8 @@ def run_pipeline(
                             text=str(page["text"]),
                         )
                     except Exception as exc:
-                        entity_failed = True
-                        entity_errors += 1
+                        entity_had_error = True
+                        url_errors += 1
                         response = getattr(exc, "response", None)
                         http_status = getattr(exc, "http_status", None)
                         if http_status is None and response is not None:
@@ -140,18 +152,19 @@ def run_pipeline(
                     output.write(json.dumps(record, ensure_ascii=False) + "\n")
                     output.flush()
                     records_written += 1
-                    if sleep_seconds and not entity_failed:
+                    if sleep_seconds:
                         time.sleep(sleep_seconds)
-                    if entity_failed:
-                        print(
-                            f"[{entity_index}/{len(selected_qids)}] {qid}: "
-                            "gặp lỗi tải trang; bỏ qua URL còn lại của entity."
-                        )
-                        break
-                    pages_fetched += 1
 
-                if not entity_failed:
+                if entity_had_error:
+                    entity_errors += 1
+                    print(
+                        f"[{entity_index}/{len(selected_qids)}] {qid}: "
+                        "hoàn tất, có URL tải lỗi đã được ghi nhận."
+                    )
+                else:
                     print(f"[{entity_index}/{len(selected_qids)}] {qid}: hoàn tất.")
+                if entity_sleep_seconds and entity_index < len(selected_qids):
+                    time.sleep(entity_sleep_seconds)
 
     session.close()
 
@@ -161,12 +174,14 @@ def run_pipeline(
         "records_written": records_written,
         "pages_fetched": pages_fetched,
         "entity_errors": entity_errors,
+        "url_errors": url_errors,
         "input_errors": len(input_errors),
         "skipped_non_vietnamese": skipped_non_vietnamese,
     }
     print(
         f"Hoàn tất: {pages_fetched} trang tải thành công, "
-        f"{records_written} record được ghi, {entity_errors} entity có lỗi, "
+        f"{records_written} record được ghi, {url_errors} URL lỗi "
+        f"trong {entity_errors} entity, "
         f"{len(input_errors)} lỗi dữ liệu đầu vào, "
         f"bỏ qua {skipped_non_vietnamese} kết quả không phải tiếng Việt.\n"
         f"Văn bản: {output_path}\nLỗi: {errors_path}"
