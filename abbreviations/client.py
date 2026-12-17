@@ -50,7 +50,8 @@ class AbbreviationsClient:
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
                     "role": "user",
-                    "content": "Hãy xử lý danh sách thực thể sau:\n"
+                    "content": "Hãy tìm các tên gọi khác đang được dùng phổ biến cho các thực thể sau. "
+                    "Trả về kết quả theo đúng định dạng JSON yêu cầu:\n"
                     + json.dumps(entities, ensure_ascii=False),
                 },
             ],
@@ -79,32 +80,32 @@ def parse_batch_response(
 
     normalized: list[dict[str, Any]] = []
     for index, (result, expected_entity) in enumerate(zip(results, expected_entities)):
-        if not isinstance(result, dict) or set(result) != {"entity", "abbreviations"}:
+        if not isinstance(result, dict) or set(result) != {"entity", "aliases"}:
             raise ValueError(f"Kết quả thứ {index + 1} không đúng cấu trúc")
         if result["entity"] != expected_entity:
             raise ValueError(f"Thực thể thứ {index + 1} không khớp với đầu vào")
 
-        abbreviations = result["abbreviations"]
-        if not isinstance(abbreviations, list) or any(
-            not isinstance(value, str) for value in abbreviations
+        aliases = result["aliases"]
+        if not isinstance(aliases, list) or any(
+            not isinstance(value, str) for value in aliases
         ):
-            raise ValueError(f"Danh sách viết tắt thứ {index + 1} không hợp lệ")
+            raise ValueError(f"Danh sách tên thay thế thứ {index + 1} không hợp lệ")
 
-        unique_abbreviations: list[str] = []
-        seen_abbreviations: set[str] = set()
-        for abbreviation in abbreviations:
-            abbreviation = abbreviation.strip()
+        unique_aliases: list[str] = []
+        seen_aliases: set[str] = set()
+        for alias in aliases:
+            alias = alias.strip()
             if (
-                abbreviation
-                and abbreviation != expected_entity
-                and abbreviation not in seen_abbreviations
+                alias
+                and alias != expected_entity
+                and alias not in seen_aliases
             ):
-                seen_abbreviations.add(abbreviation)
-                unique_abbreviations.append(abbreviation)
+                seen_aliases.add(alias)
+                unique_aliases.append(alias)
 
         normalized.append({
             "entity": expected_entity,
-            "abbreviations": unique_abbreviations,
+            "aliases": unique_aliases,
         })
 
     return normalized

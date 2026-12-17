@@ -24,14 +24,14 @@ def load_entities(
     tsv_path: str | Path = DEFAULT_TSV,
     start: int = 0,
     limit: int | None = None,
-) -> list[str]:
-    """Load unique titles whose popularity score meets the configured minimum."""
+) -> list[dict[str, Any]]:
+    """Load unique entities (name + popularity_score) above the minimum score."""
     if start < 0:
         raise ValueError("start phải lớn hơn hoặc bằng 0")
     if limit is not None and limit < 0:
         raise ValueError("limit phải lớn hơn hoặc bằng 0")
 
-    entities: list[str] = []
+    entities: list[dict[str, Any]] = []
     seen: set[str] = set()
     with Path(tsv_path).open("r", encoding="utf-8-sig", newline="") as source:
         reader = csv.DictReader(source, delimiter="\t")
@@ -49,11 +49,15 @@ def load_entities(
             if not math.isfinite(popularity_score) or popularity_score < MIN_POPULARITY_SCORE:
                 continue
 
-            entity = (row.get("wikititle") or "").strip()
-            if not entity or entity in seen:
+            entity_name = row.get("wikititle", "").strip()
+            if not entity_name or entity_name in seen:
                 continue
-            seen.add(entity)
-            entities.append(entity)
+            seen.add(entity_name)
+
+            entities.append({
+                "name": entity_name,
+                "popularity_score": popularity_score,
+            })
 
     return entities[start:] if limit is None else entities[start:start + limit]
 
@@ -107,6 +111,29 @@ def _load_failed_batches(path: Path) -> list[dict[str, Any]]:
     return batches
 
 
+def _build_score_map(entities: list[dict[str, Any]]) -> dict[str, float]:
+    """Map entity name to its popularity_score for post-processing."""
+    return {
+        entity["name"]: entity["popularity_score"]
+        for entity in entities
+    }
+
+
+def _attach_popularity(
+    results: list[dict[str, Any]],
+    score_map: dict[str, float],
+) -> list[dict[str, Any]]:
+    """Add popularity_score to each LLM result after generation."""
+    enriched: list[dict[str, Any]] = []
+    for result in results:
+        enriched_result = dict(result)
+        entity_name = enriched_result.get("entity")
+        if isinstance(entity_name, str) and entity_name in score_map:
+            enriched_result["popularity_score"] = score_map[entity_name]
+        enriched.append(enriched_result)
+    return enriched
+
+
 def collect_abbreviations(
     tsv_path: str | Path = DEFAULT_TSV,
     output_path: str | Path = DEFAULT_OUT,
@@ -126,6 +153,7 @@ def collect_abbreviations(
     output.parent.mkdir(parents=True, exist_ok=True)
     failed_path = output.with_name(f"{output.stem}.failed.jsonl")
 
+    score_map: dict[str, float] = {}
     if retry_failed:
         pending_batches = _load_failed_batches(failed_path)
         if not pending_batches:
@@ -133,14 +161,21 @@ def collect_abbreviations(
             return 0
         output_mode = "a"
         batches = [batch["entities"] for batch in pending_batches]
+        try:
+            score_map = _build_score_map(load_entities(tsv_path))
+        except FileNotFoundError:
+            print(
+                f"Không tìm thấy {tsv_path}; thử lại không kèm popularity_score."
+            )
     else:
         entities = load_entities(tsv_path, start=start, limit=limit)
         if not entities:
             print("Không có thực thể nào cần xử lý.")
             return 0
         output_mode = "w"
+        score_map = _build_score_map(entities)
         batches = [
-            entities[offset:offset + batch_size]
+            [entity["name"] for entity in entities[offset:offset + batch_size]]
             for offset in range(0, len(entities), batch_size)
         ]
 
@@ -168,6 +203,7 @@ def collect_abbreviations(
                     f"({type(error).__name__}); đã lưu để thử lại."
                 )
             else:
+                results = _attach_popularity(results, score_map)
                 for result in results:
                     destination.write(json.dumps(result, ensure_ascii=False) + "\n")
                 destination.flush()
