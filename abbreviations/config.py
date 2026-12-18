@@ -10,6 +10,7 @@ DEFAULT_OUT = "data/entity_abbreviations.jsonl"
 DEFAULT_BATCH_SIZE = 20
 BATCH_TIMEOUT_SECONDS = 60
 REQUEST_DELAY_SECONDS = 5
+OVERLAP_THRESHOLD = 0.5
 
 SYSTEM_PROMPT = """Bạn là công cụ tìm các tên gọi khác đang được dùng phổ biến cho các thực thể.
 

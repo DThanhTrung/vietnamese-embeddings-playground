@@ -22,7 +22,7 @@ DEFAULT_INPUT = os.path.join("data", "popularity_entities_vi.tsv")
 DEFAULT_ENTITIES_OUT = os.path.join("data", "brave_search_entities_vi.tsv")
 DEFAULT_DOCUMENTS_OUT = os.path.join("data", "brave_search_entity_documents_vi.jsonl")
 DEFAULT_QUERY_ERRORS_OUT = os.path.join("data", "brave_search_query_errors_vi.tsv")
-DEFAULT_THRESHOLD = 0.9
+DEFAULT_THRESHOLD = 0.85
 DEFAULT_RESULT_COUNT = 20
 ENTITY_GROUP_NAMES = {
     group_id: display_name
