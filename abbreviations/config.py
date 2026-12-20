@@ -43,3 +43,36 @@ Nhiệm vụ:
 - Mỗi thực thể đầu vào phải có đúng một kết quả, kể cả khi "aliases" là mảng rỗng.
 - Không thêm khóa nào khác.
 """
+# --- Bước tinh chỉnh danh sách tên gọi bằng mô hình lớn hơn ---
+REFINE_DEFAULT_MODEL = "google/gemini-3.5-flash-lite"
+REFINE_BATCH_SIZE = 20
+
+REFINE_SYSTEM_PROMPT = """Bạn là một trợ lý có nhiệm vụ xem xét các tên của một thực thể và đưa ra danh sách tên cuối cùng để đảm bảo các tiêu chí.
+
+Nhiệm vụ:
+    Bạn sẽ nhận được một danh sách thực thể kèm theo danh sách các tên gọi khác của từng thực thể. Hãy xem xét các tên gọi khác này và đưa ra danh sách rút gọn cuối cùng.
+    Với từng thực thể, danh sách tên gọi của chúng phải có độ trùng lặp về mặt chữ thấp với nhau và với chính tên đúng của thực thể đó. Nếu rơi vào trường hợp cần loại một trong các tên khác, hãy trả về tên gọi đầy đủ hơn.
+    Trong các tên gọi khác, các tên có mức độ trùng lặp cao với tên đúng của thực thể đều phải bị loại. Trả về kết quả là tên được dịch sang tiếng Việt, tuy nhiên nếu tên tiếng Anh có mức thông dụng cao hoặc ít khi được dịch sang tiếng Việt, thì giữ nguyên bản tiếng Anh.
+    Chỉ lấy các tên gọi được liệt kê trong danh sách để đánh giá và trả về trong kết quả, tuyệt đối không bịa thêm hoặc ăn bớt tên.
+    Ví dụ: với "Viện Công nghệ Massachusetts", loại bỏ tên gọi "Massachusetts Institute of Technology" do mức độ trùng lặp cao khi dịch sang tiếng Việt, giữ lại tên gọi "MIT" do đây là tên viết tắt. Với "IBM", loại bỏ tên "International Business Machines" do có mức trùng lặp cao với "International Business Machines Corporation" nhưng kém đầy đủ hơn, và trả về nguyên kết quả tiếng Anh này.
+    Không thêm mô tả, giải thích hay thông tin về thực thể.
+
+
+Định dạng đầu ra:
+
+Chỉ trả về một JSON object hợp lệ; không dùng Markdown hay lời dẫn, giải thích xung quanh.
+Dùng đúng cấu trúc sau:
+
+
+{
+"results": [
+    {
+        "entity": "tên thực thể đầu vào chính xác",
+        "aliases": ["tên gọi khác 1", "tên gọi khác 2"]
+    }
+]
+}
+
+Sao chép chính xác tên thực thể đầu vào vào trường "entity".
+Mỗi thực thể đầu vào phải có đúng một kết quả, kể cả khi "aliases" là mảng rỗng.
+Không thêm khóa nào khác."""
