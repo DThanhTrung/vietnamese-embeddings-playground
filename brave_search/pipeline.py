@@ -6,11 +6,14 @@ Pipeline:
     3. Với mỗi entity, gửi đúng một query gồm tên tiếng Việt và tên nhóm.
     4. Loại URL trùng trong kết quả query.
     5. Ghi từng cặp QID-URL thành một dòng JSONL; chưa tải HTML.
+    6. Nếu entity chưa có URL vi.wikipedia.org, bổ sung URL bài viết
+       tiếng Việt dựng từ wikititle (dấu `source = vi_wikipedia_fallback`).
 """
 
 import csv
 import json
 import os
+from urllib.parse import quote, unquote
 
 from .client import BraveSearchClient
 from .collector import collect_entity_results, load_eligible_entities
@@ -28,6 +31,24 @@ ENTITY_GROUP_NAMES = {
     group_id: display_name
     for group_id, display_name, *_ in ENTITY_GROUPS
 }
+VI_WIKIPEDIA_PREFIX = "https://vi.wikipedia.org/wiki/"
+
+
+def _same_wiki_article(url: str, own_url: str) -> bool:
+    """True nếu `url` là cùng bài viết với URL wiki dựng từ wikititle.
+
+    So sánh phần tiêu đề bài viết sau `/wiki/` (đã giải mã, bỏ qua khác biệt
+    dấu gạch dưới / khoảng trắng và hoa/thường).
+    """
+    if "vi.wikipedia.org" not in url:
+        return False
+    try:
+        left = unquote(url.split("/wiki/", 1)[1])
+        right = unquote(own_url.split("/wiki/", 1)[1])
+    except IndexError:
+        return False
+    normalize = lambda s: s.replace("_", " ").strip().lower()
+    return normalize(left) == normalize(right)
 
 
 def run_pipeline(
@@ -79,6 +100,65 @@ def run_pipeline(
 
     urls_written = 0
     query_errors = 0
+    wiki_urls_added = 0
+
+    def _process_results(entity, qid, label, vietnamese_name, results):
+        """Ghi các kết quả Brave; thêm URL vi.wikipedia nếu entity chưa có."""
+        nonlocal urls_written, wiki_urls_added
+        # Chỉ tính là đã có bài vi.wikipedia của chính thực thể khi URL == bài
+        # viết dựng từ wikititle (không tính bài vi.wikipedia của chủ đề khác).
+        own_wiki_url = VI_WIKIPEDIA_PREFIX + quote(
+            vietnamese_name.replace(" ", "_"), safe=""
+        )
+        has_vi_wiki = any(
+            isinstance(r.get("url"), str)
+            and _same_wiki_article(r["url"], own_wiki_url)
+            for r in results
+        )
+        for result in results:
+            url = result.get("url")
+            if not url:
+                continue
+            record = {
+                "qid": qid,
+                "item_label": label,
+                "wikititle": vietnamese_name,
+                "popularity_score": entity.get("popularity_score", ""),
+                "query": result["query"],
+                "query_language": result["query_language"],
+                "result_language": result["language"],
+                "url": url,
+                "title": result.get("title"),
+                "description": result.get("description"),
+                "extra_snippets": result.get("extra_snippets", []) or [],
+            }
+            document_file.write(json.dumps(record, ensure_ascii=False) + "\n")
+            urls_written += 1
+            if urls_written % 25 == 0:
+                document_file.flush()
+
+        if not has_vi_wiki:
+            # Entity chưa có bài vi.wikipedia của chính nó trong kết quả Brave:
+            # thêm URL bài viết tương ứng (dựng từ wikititle).
+            wiki_url = own_wiki_url
+            wiki_record = {
+                "qid": qid,
+                "item_label": label,
+                "wikititle": vietnamese_name,
+                "popularity_score": entity.get("popularity_score", ""),
+                "query": "",
+                "query_language": "vi",
+                "result_language": "vi",
+                "url": wiki_url,
+                "title": vietnamese_name + " – Wikipedia tiếng Việt",
+                "description": None,
+                "extra_snippets": [],
+                "source": "vi_wikipedia_fallback",
+            }
+            document_file.write(json.dumps(wiki_record, ensure_ascii=False) + "\n")
+            urls_written += 1
+            wiki_urls_added += 1
+
     print(
         f"Có {len(entities)} entity đạt ngưỡng {threshold:.3f}; "
         f"đang xử lý {len(selected)} entity, mỗi entity một query, "
@@ -118,31 +198,11 @@ def run_pipeline(
                     error_file.flush()
                     print(
                         f"  [{entity_number}/{len(selected)}] {qid}: query lỗi "
-                        f"({type(exc).__name__}); bỏ qua entity này."
+                        f"({type(exc).__name__}); vẫn ghi URL vi.wikipedia của entity."
                     )
-                    continue
+                    results = []
 
-                for result in results:
-                    url = result.get("url")
-                    if not url:
-                        continue
-                    record = {
-                        "qid": qid,
-                        "item_label": label,
-                        "wikititle": vietnamese_name,
-                        "popularity_score": entity.get("popularity_score", ""),
-                        "query": result["query"],
-                        "query_language": result["query_language"],
-                        "result_language": result["language"],
-                        "url": url,
-                        "title": result.get("title"),
-                        "description": result.get("description"),
-                        "extra_snippets": result.get("extra_snippets", []) or [],
-                    }
-                    document_file.write(json.dumps(record, ensure_ascii=False) + "\n")
-                    urls_written += 1
-                    if urls_written % 25 == 0:
-                        document_file.flush()
+                _process_results(entity, qid, label, vietnamese_name, results)
 
                 print(f"  [{entity_number}/{len(selected)}] {qid}: {label}")
                 document_file.flush()
@@ -154,10 +214,12 @@ def run_pipeline(
         "processed_entities": len(selected),
         "urls": urls_written,
         "query_errors": query_errors,
+        "vi_wikipedia_added": wiki_urls_added,
     }
     print(
         f"Hoàn tất: {summary['processed_entities']} entity, "
-        f"{urls_written} URL, {query_errors} lỗi query.\n"
+        f"{urls_written} URL, {query_errors} lỗi query, "
+        f"{wiki_urls_added} URL vi.wikipedia bổ sung.\n"
         f"Entity TSV: {entities_out}\nTài liệu JSONL: {documents_out}\n"
         f"Danh sách lỗi query: {query_errors_out}"
     )
